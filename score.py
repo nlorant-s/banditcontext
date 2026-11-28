@@ -86,6 +86,9 @@ def judge_run(run_dir, references, judge, workers):
     unknown = [h["question_id"] for h in hypotheses if h["question_id"] not in references]
     if unknown:
         print(f"  WARNING: {len(unknown)} answers are not in the reference data and are skipped")
+    if len(unknown) == len(hypotheses):
+        raise SystemExit(f"none of the answers in {run_dir} are in the reference data; is DATA the "
+                         "file the run was replayed from?")
     todo = [h for h in hypotheses if h["question_id"] in references and h["question_id"] not in judged]
     lock = threading.Lock()
 
@@ -144,6 +147,9 @@ def compare(judge, judged, other_judge, other_judged):
     shared = [qid for qid in judged if qid in other_judged]
     pairs = [(judged[qid]["label"], other_judged[qid]["label"]) for qid in shared]
     agree = sum(a == b for a, b in pairs)
+    if not pairs:
+        print(f"  no answers judged by both {judge} and {other_judge}")
+        return []
     print(f"  agreement with {other_judge}: {agree / len(pairs):.1%} ({agree}/{len(pairs)})")
     print(f"    {judge} yes, {other_judge} no: {sum(a and not b for a, b in pairs)}")
     print(f"    {judge} no, {other_judge} yes: {sum(b and not a for a, b in pairs)}")
