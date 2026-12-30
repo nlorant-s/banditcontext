@@ -2,7 +2,8 @@
 
 A linear-UCB controller that decides, as a conversation grows, whether to keep, delete or
 rewrite chunks of it. It learns from recorded LongMemEval chats by supervised regression,
-then runs online as a bandit. This repository implements the Dec 29, 2026 design doc.
+then runs online as a bandit. This repository implements the Dec 29, 2026 design doc,
+[docs/design.md](docs/design.md).
 
 ## Setup
 
