@@ -66,8 +66,7 @@ impl:
     max_filler_flips: 1
     evidence_mean_at_most: -0.3
     max_edit_fail_rate: 0.10
-    # Departs from the design doc (decided Dec 29, 2026): the "Filler, edit" row
-    # edits a random sample of each pilot chat's filler chunks, not all of them.
+    # The pilot's "Filler, edit" row edits this many random filler chunks per chat.
     # The policy edits a chunk only where it predicts that deleting is risky, so
     # "all filler edited at once" is a state it does not produce. The sample
     # still gives the compression ratio and the editor's failure rate. null = all.
@@ -75,8 +74,8 @@ impl:
     judge_handcheck_n: 50
     judge_handcheck_min: 45
     reader_check_min_usable: 18
-    # Added to the design doc's pilot table on Dec 29, 2026: how often the
-    # agreement judge says "no" for two answers to the same unedited chat.
+    # The pilot's "Agreement" row: how often the agreement judge says "no" for
+    # two answers to the same unedited chat.
     # Report only. It reuses the repeats: about 90 short judge calls.
     agreement_noise_row: true
   filler_check_max_flip_rate: 0.05

@@ -1,6 +1,6 @@
 # Context-management bandit: design doc
 
-Dec 29, 2026 · @Niko · replaces the Dec 25 version · updated the same day after the data report
+Dec 29, 2026 · @Niko
 
 ## Summary
 
@@ -24,30 +24,11 @@ The controller manages a conversation as it grows. At each step it scores a smal
 | Forgets adaptively? | Retention against need across chunks, in this run. Recency and frequency effects are reported, with limits stated below |
 | Generalizes across model families? | After the MVP |
 
-### What changed since Dec 25
-
-- Labels compare full chats, not prefixes, so every evidence chunk gets a label.
-- Online rewards no longer read gold answers or evidence flags.
-- Earlier chunks are sampled for evaluation, and the forgetting analysis is part of this run.
-- The model is linear only; Matérn 5/2 moves to "After the MVP".
-- Reader, judge and editor are Mistral 5 Nano; the encoder is Qwen3-Embedding-0.6B.
-- The 20% stop is retired. The checkpoints have plain names, and "answer change" replaces the symbol g.
-- A logging section lists what every run records.
-
-### What changed after the data report
-
-- Sessions are sorted by timestamp when a chat is loaded. The released file is sorted by day only, and the benchmark sorts before it builds its prompt.
-- The pilot's "Filler, edit" row edits a sample of 25 filler chunks per chat, not all of them.
-- Estimates are replaced by measured counts, listed under "Data report results".
-- The encoder is loaded in float32.
-- A step does not start until the check before it has passed, and the label run needs an explicit approval.
-- The pilot gains an agreement row, the only check on the judge that the online reward depends on.
-
 ## Definitions
 
 | Term | Definition |
 | --- | --- |
-| Chunk | One user message plus the assistant reply that follows it. The Dec 25 version called it a pair |
+| Chunk | One user message plus the assistant reply that follows it |
 | Step | The arrival of one chunk |
 | noop | Keep the chunk unchanged |
 | delete | Remove the whole chunk |
@@ -125,7 +106,7 @@ Split by question, stratified by question type. Abstention questions are the 30 
 ### Chunks
 
 1. Sort the sessions by timestamp: a stable sort on the date string, as LongMemEval's `run_generation.py` does before it numbers them. The released file is sorted by day but not by time within the day in 211 chats, which are all the temporal-reasoning and knowledge-update chats.
-2. Within a session, merge consecutive turns from the same role into one message.
+2. Within a session, merge consecutive turns from the same role into one message, joined by a blank line. Merged messages are used for embedding and editing only; an unchanged chunk prints its original turns.
 3. A chunk is a user message and the assistant message after it. A leading assistant message or a trailing user message forms a chunk with one side empty.
 4. Chunks never cross sessions.
 5. A chunk is evidence if any of its turns has `has_answer`. If a question has no flagged turns, every chunk in its `answer_session_ids` sessions is evidence.
@@ -138,7 +119,7 @@ Every row is unweighted and has noise variance σ².
 | Chunk | Rows |
 | --- | --- |
 | Any chunk of a training chat that is not usable | None |
-| Filler chunk of a usable chat | One for delete and one for edit, with answer change 0 and no reader call |
+| Filler chunk of a usable chat | One for delete and one for edit, with answer change 0 and no reader call. No edit is made, so the edit row's realized saving is NaN |
 | Evidence chunk of a usable chat | One per arm, with the measured answer change |
 | Evidence chunk whose edit failed | The delete row only |
 
@@ -160,7 +141,7 @@ Chats share sessions. In LongMemEval's compilation script, half of the filler co
 The reader always sees complete chats; sharing only restricts which rows the model may train on. Session ids are compared with the `answer_` prefix stripped.
 
 - Remove a training row if its session also appears in an online chat.
-- In cross-validation, remove a fold's training row if its session appears in a held-out chat.
+- In cross-validation, also remove a fold's training row if its session appears in a held-out chat, so each fold trains on what the final model could.
 - Keep every copy of a chunk text that appears in several chats.
 
 On the released file the first rule removes 13,070 of the 74,633 training chunks and 62 of the 566 training evidence chunks. The evidence share moves from 0.76% to 0.82%, a factor of 1.08.
@@ -169,9 +150,9 @@ On the released file the first rule removes 13,070 of the 74,633 training chunks
 
 - **Models.** Reader, judge and editor are Mistral 5 Nano, pinned to `mistral-5-0-nano`. The id goes in every row, because a change to the preview model would invalidate labels, judgments and edits together.
 - **Prompt.** Use the template in LongMemEval's `src/generation/run_generation.py`: full history, natural-language format, the direct-answer variant. Each session is a numbered block with its date and its turns as `role: content`, and sessions are numbered in timestamp order. An unchanged chat renders to exactly the benchmark's prompt. The current date (`question_date`) and the question come last. Every prompt is a full chat.
-- **Deleted chunk.** It leaves nothing behind. A session with no chunks left loses its header too.
+- **Deleted chunk.** It leaves nothing behind. A session with no chunks left loses its header too. The other sessions keep their original numbers, since renumbering would change every later header in the counterfactual prompt.
 - **Edited chunk.** It replaces the original in place, under the same session date. An empty side of a chunk is not printed.
-- **Settings.** Temperature 0 and the lowest reasoning effort. Mistral's documentation does not say which effort values this model accepts, so `ctxbandit api-check` tries them with one short call each before the pilot. The output cap is 2,000 tokens, raised from the benchmark's 500 because the model always reasons and reasoning may count against the cap.
+- **Settings.** Temperature 0 and the lowest reasoning effort. Mistral's documentation does not say which effort values this model accepts, so `ctxbandit api-check` tries them with one short call each before the pilot. The output cap is 2,000 tokens, raised from the benchmark's 500 because the model always reasons and reasoning may count against the cap. For the same reason the judge's API cap is 2,000 tokens and the editor's is 2,000 plus twice the chunk's length.
 - **Context limit.** No prompt is cut. The reader's window is 1M tokens, which holds the longest prompt, about 111,000 tokens by the encoder's tokenizer.
 - **Gold judging.** Use the prompts in LongMemEval's `evaluate_qa.py`, chosen by question type. An answer is correct if the first 10 words of the judge's visible output contain "yes". The benchmark applies the same test under a 10-token cap. Gold judging is used for training labels and for reported accuracy only.
 - **Agreement judging.** One fixed prompt, below, for every chat. It uses no question type, gold answer or abstention id. The same 10-word "yes" test applies. Two identical answers agree without a call.
@@ -244,12 +225,12 @@ Report two totals. **Controller calls** are the training labels, the online coun
 
 ### Chunk embedding
 
-1. Format the chunk as `User: {user}\nAssistant: {assistant}`, with no date, history or instruction prefix.
+1. Format the chunk as `User: {user}\nAssistant: {assistant}`, with no date, history or instruction prefix. A one-sided chunk prints only the side that exists.
 2. Run Qwen3-Embedding-0.6B and take its own embedding: the final-layer state of the last token, L2-normalized, 1,024 values. Cut a chunk longer than 8,192 tokens to that length, and log how many chunks this cuts; on the released file it cuts 7 distinct chunks. Load the weights in float32. The checkpoint's half precision moves the model card's example scores by 0.002 and makes an embedding depend on the rest of its batch; in float32 the scores match to 6e-7.
 3. Subtract the training mean and project with PCA to 32 dimensions, without whitening.
 4. L2-normalize, dividing by max(norm, 1e-6). Log the norm first, since chunks near the mean have unstable directions.
 
-Fit the mean and PCA on training chunks only, then freeze them. Compute each distinct embedding once, store the 1,024 values and reuse them.
+Fit the mean and PCA on the distinct chunk texts of the training chats only, then freeze them. Compute each distinct embedding once, store the 1,024 values and reuse them.
 
 Using the chunk alone keeps the inputs independent of past actions and of the chunk's age. The cost is that the model cannot see redundancy, context length, age or history.
 
@@ -273,7 +254,7 @@ B is the covariance between delete and edit. The posterior is exact and uses a 6
 
 - **Fit.** Maximize the exact marginal likelihood over s\_d, s\_e, η and σ.
 - **Optimizer.** L-BFGS on unconstrained parameters with five starts: the start values, then four random draws within the bounds. Each start runs at most 100 iterations, and the best objective is kept.
-- **Noise at its bound.** If the fitted σ lands on its lower bound, stop and report.
+- **Noise at its bound.** If the fitted σ is within 1% of its lower bound, stop and report.
 - **Online.** Fit once on the training rows. Nothing is refitted online.
 
 ## Sampling earlier chunks
@@ -345,7 +326,7 @@ Pass each check before starting the next step. Resample whole chats, never indiv
 
 | Row | How | Pass |
 | --- | --- | --- |
-| Repeats | Answer each pilot question three times on the original chat, with caching off | At most 5% of repeats differ in correctness from the first answer |
+| Repeats | Answer each pilot question three times on the original chat. Each repeat is a fresh call under its own cache entry, so the pilot can still resume | At most 5% of repeats differ in correctness from the first answer |
 | Filler, delete | For each pilot question, delete every filler chunk at once | Of the questions answered correctly on the original chat, at most one becomes wrong |
 | Filler, edit | For each pilot question, edit a fixed random sample of 25 filler chunks at once | Same |
 | Evidence | On full chats, delete each evidence chunk of a usable pilot chat | Mean answer change at or below −0.3, with an interval excluding 0 |
@@ -490,26 +471,7 @@ Raw embeddings for every distinct chunk come to under 500 MB.
 
 ## Implementation
 
-Build in the order below and stop at each check with a short report. Do not change the reward, splits or checks without asking.
-
-### Modules
-
-| Module | Responsibility |
-| --- | --- |
-| `data/lme.py` | Load chats, build chunks, make splits, apply the shared-session rule |
-| `data/gold.py` | Gold answers, evidence flags, session ids, question types. Imported only by training labels, evaluation and analysis |
-| `data/render.py` | Reader prompts, deletion and edit rendering |
-| `clients/` | Reader, judge and editor clients with retries, a disk cache and the call log |
-| `reward/train.py` | Counterfactual chats, gold-judged answer changes, λS offset |
-| `reward/online.py` | Agreement judging, triggered counterfactuals, online rows |
-| `features/encoder.py` | Embedding, mean, PCA, normalization, token counts, similarity |
-| `models/gp.py` | Linear model behind `RewardGP`: arm covariance, fitting, chat-by-chat updates |
-| `policy/schedule.py` | Shared draws |
-| `policy/ucb.py` | The action rule and the sampling pool |
-| `log/` | Writers for every level of the logging table |
-| `eval/` | Cross-validation, replay, bootstrap, baselines, online runs |
-| `analysis/forgetting.py` | Measures, environment plots, controller comparisons |
-| `cli.py` | One command per build step |
+Build in the order below and stop at each check with a short report. Do not change the reward, splits or checks without asking. The [README](../README.md#layout) lists the modules.
 
 ### Core interfaces
 
@@ -530,7 +492,7 @@ class Row:                        # one observation of the answer change for one
     answer_change: float          # 0 or -1
     source: str                   # train_measured | train_assumed_zero | online_agreed_zero | online_counterfactual
     judged_against: str           # gold | unedited_answer | none
-    savings_ktok: float           # realized
+    savings_ktok: float           # realized; nan for assumed-zero edit rows
     original_ref: str
     edited_ref: str | None
     versions: dict[str, str]      # reader, judge, editor, encoder, PCA, config
