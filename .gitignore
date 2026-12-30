@@ -5,3 +5,5 @@ longmemeval_s_cleaned.json
 *.json
 !package.json
 .DS_Store
+*.egg-info/
+.pytest_cache/
