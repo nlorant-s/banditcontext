@@ -1,0 +1,87 @@
+# Default config. The first block is the design doc's "Default config", unchanged.
+data:
+  file: longmemeval_s_cleaned.json
+  split: {train: 300, online_answerable: 170, online_abstention: 30}
+  pilot_chats: 30          # drawn from the training chats
+  seed: 17
+models:
+  reader: mistral-5-0-nano
+  judge: mistral-5-0-nano
+  editor: mistral-5-0-nano
+  encoder: Qwen/Qwen3-Embedding-0.6B   # its tokenizer counts tokens
+  temperature: 0
+  reasoning_effort: low    # the lowest setting the API offers
+  reader_max_output_tokens: 2000
+  judge_visible_words: 10
+features: {pooling: native_last_token, pca_dim: 32, max_tokens: 8192}
+gp:
+  kernel: linear
+  dtype: float64
+  restarts: 5
+  max_iter: 100
+policy:
+  sample_rate: 0.05
+  schedule_seed: 17
+  one_change_per_chunk: true
+  lambda_grid: [0.0003, 0.001, 0.002, 0.004, 0.008]
+  lost_chats_per_100: 2
+  lambda_per_ktok: null    # set at the replay check
+  beta: null               # set at the replay check from {0, 0.01, 0.03, 0.1, 0.3, 1, 3, 10}
+online_reward:
+  reference: unedited_answer
+  max_counterfactuals: 10
+  rank_by: estimated_need
+  pause_if_trigger_rate_above: 0.30   # over the first 50 chats
+forgetting: {similarity: cosine_1024, threshold_percentile: 99.9}
+eval: {random_seeds: 3, replay_random_orderings: 20, bootstrap: 2000}
+
+# ---- Implementation settings the design doc leaves to the code -------------
+impl:
+  beta_grid: [0, 0.01, 0.03, 0.1, 0.3, 1, 3, 10]
+  cv_folds: 5
+  gp_bounds:
+    scale: [0.001, 1.0]
+    eta: [-0.95, 0.95]
+    noise: [0.01, 1.0]
+  gp_start: {scale: 0.05, eta: 0.5}
+  # The judge and editor reason too, so their API cap must leave room for it.
+  # The "10 visible words" test and the "strictly shorter" edit rule are
+  # applied to the visible output, not through the API cap.
+  judge_max_output_tokens: 2000
+  editor_reasoning_allowance: 2000
+  api:
+    base_url: https://api.mistral.ai/v1
+    key_env: MISTRAL_API_KEY
+    retries: 3
+    backoff_s: 5
+    timeout_s: 600
+    concurrency: 4
+  price_per_mtok: {input: 0.105, output: 0.3}
+  counterfactual_hard_limit: 2000     # per learning run
+  pause_window_chats: 50
+  online_order_seed: 17
+  pilot:
+    repeats: 3
+    max_repeat_disagreement: 0.05
+    max_filler_flips: 1
+    evidence_mean_at_most: -0.3
+    max_edit_fail_rate: 0.10
+    # Departs from the design doc (decided Dec 29, 2026): the "Filler, edit" row
+    # edits a random sample of each pilot chat's filler chunks, not all of them.
+    # The policy edits a chunk only where it predicts that deleting is risky, so
+    # "all filler edited at once" is a state it does not produce. The sample
+    # still gives the compression ratio and the editor's failure rate. null = all.
+    filler_edit_sample: 25
+    judge_handcheck_n: 50
+    judge_handcheck_min: 45
+    reader_check_min_usable: 18
+    # Added to the design doc's pilot table on Dec 29, 2026: how often the
+    # agreement judge says "no" for two answers to the same unedited chat.
+    # Report only. It reuses the repeats: about 90 short judge calls.
+    agreement_noise_row: true
+  filler_check_max_flip_rate: 0.05
+  evidence_share_shift_limit: 1.5
+paths:
+  runs: runs
+  cache: runs/cache
+  embeddings: runs/embeddings
